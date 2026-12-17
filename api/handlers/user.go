@@ -14,6 +14,12 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
+const (
+	accessTokenTTL = 15 * time.Minute
+	// Служебный токен нужен на один запрос к user-service при обновлении токена.
+	serviceTokenTTL = 30 * time.Second
+)
+
 func grpcContext(c *gin.Context) context.Context {
 	ctx := c.Request.Context()
 	if tokenVal, exists := c.Get("token"); exists {
@@ -134,13 +140,11 @@ func (h *handler) Login(c *gin.Context) {
 // @Failure 401 {object} map[string]interface{}
 // @Router /api/user/me [get]
 func (h *handler) GetMyProfile(c *gin.Context) {
-	userID, exists := c.Get("user_id")
-	if !exists {
+	uid, _, ok := getAuthContext(c)
+	if !ok {
 		errs.HandleAuthError(c, h.log, errs.MsgUnauthorized)
 		return
 	}
-
-	uid := int64(userID.(float64))
 
 	response, err := h.serviceManager.UserService().GetByID(grpcContext(c), &userpb.GetUserRequest{
 		Id: uid,
@@ -166,12 +170,11 @@ func (h *handler) GetMyProfile(c *gin.Context) {
 // @Failure 401 {object} map[string]interface{}
 // @Router /api/user/me [put]
 func (h *handler) UpdateMyProfile(c *gin.Context) {
-	userID, exists := c.Get("user_id")
-	if !exists {
+	uid, _, ok := getAuthContext(c)
+	if !ok {
 		errs.HandleAuthError(c, h.log, errs.MsgUnauthorized)
 		return
 	}
-	uid := int64(userID.(float64))
 
 	var body models.UpdateUserRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -224,7 +227,20 @@ func (h *handler) Refresh(c *gin.Context) {
 		return
 	}
 	uid := int64(uidFloat)
-	grpcCtx := metadata.AppendToOutgoingContext(c.Request.Context(), "authorization", "Bearer "+body.RefreshToken)
+
+	// user-service принимает только access-токены, поэтому для запроса роли
+	// выпускаем короткоживущий служебный access-токен на этого же пользователя.
+	// Роль берём из базы, а не из refresh-токена: её могли изменить.
+	serviceToken, err := h.jwtParser.NewToken(jwt.MapClaims{
+		"user_id": uid,
+		"type":    "access",
+		"exp":     time.Now().Add(serviceTokenTTL).Unix(),
+	})
+	if err != nil {
+		errs.HandleError(c, h.log, errs.MsgFailedRefresh, err)
+		return
+	}
+	grpcCtx := metadata.AppendToOutgoingContext(c.Request.Context(), "authorization", "Bearer "+serviceToken)
 	userResp, err := h.serviceManager.UserService().GetByID(grpcCtx, &userpb.GetUserRequest{Id: uid})
 	if err != nil {
 		errs.HandleError(c, h.log, errs.MsgFailedGetUser, err)
@@ -235,7 +251,7 @@ func (h *handler) Refresh(c *gin.Context) {
 		"user_id": uid,
 		"role":    int32(userResp.Role),
 		"type":    "access",
-		"exp":     time.Now().Add(time.Minute * 15).Unix(),
+		"exp":     time.Now().Add(accessTokenTTL).Unix(),
 	}
 
 	accessString, err := h.jwtParser.NewToken(newClaims)

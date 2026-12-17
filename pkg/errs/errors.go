@@ -71,6 +71,13 @@ func HandleError(c *gin.Context, log *zap.Logger, msg string, err error) {
 	case codes.PermissionDenied:
 		log.Warn(msg, zap.Error(err))
 		c.JSON(http.StatusForbidden, gin.H{"error": st.Message()})
+	case codes.FailedPrecondition:
+		// Например, повторная отмена уже отменённой брони.
+		log.Warn(msg, zap.Error(err))
+		c.JSON(http.StatusConflict, gin.H{"error": st.Message()})
+	case codes.Unavailable:
+		log.Error(msg, zap.Error(err))
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "service temporarily unavailable"})
 	default:
 		log.Error(msg, zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
