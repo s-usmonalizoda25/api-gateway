@@ -18,4 +18,3 @@ const (
 	UserUpdate = "user:update"
 	UserList   = "user:list"
 )
-

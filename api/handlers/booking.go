@@ -12,25 +12,6 @@ import (
 	"go.uber.org/zap"
 )
 
-func getAuthContext(c *gin.Context) (userID int64, isAdmin bool, ok bool) {
-	uidRaw, exists := c.Get("user_id")
-	if !exists {
-		return 0, false, false
-	}
-	uidFloat, valid := uidRaw.(float64)
-	if !valid {
-		return 0, false, false
-	}
-
-	roleRaw, _ := c.Get("role")
-	admin := false
-	if roleFloat, valid := roleRaw.(float64); valid {
-		admin = int(roleFloat) == 2
-	}
-
-	return int64(uidFloat), admin, true
-}
-
 // CreateBooking
 // @Summary Create a booking
 // @Description Book a movie ticket
@@ -44,17 +25,11 @@ func getAuthContext(c *gin.Context) (userID int64, isAdmin bool, ok bool) {
 // @Failure 401 {object} map[string]interface{}
 // @Router /api/booking/create [post]
 func (h *handler) CreateBooking(c *gin.Context) {
-	userID, exists := c.Get("user_id")
-	if !exists {
-		errs.HandleAuthError(c, h.log, errs.MsgUnauthorized)
-		return
-	}
-	uidFloat, ok := userID.(float64)
+	uid, _, ok := getAuthContext(c)
 	if !ok {
 		errs.HandleAuthError(c, h.log, errs.MsgUnauthorized)
 		return
 	}
-	uid := int64(uidFloat)
 
 	var body models.CreateBookingRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -191,13 +166,11 @@ func (h *handler) CancelBooking(c *gin.Context) {
 // @Failure 401 {object} map[string]interface{}
 // @Router /api/booking/me [get]
 func (h *handler) GetMyBookings(c *gin.Context) {
-	userID, exists := c.Get("user_id")
-	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "user id not found in token"})
+	uid, _, ok := getAuthContext(c)
+	if !ok {
+		errs.HandleAuthError(c, h.log, errs.MsgUnauthorized)
 		return
 	}
-
-	uid := int64(userID.(float64))
 
 	response, err := h.serviceManager.BookingService().GetUserBookings(
 		c.Request.Context(),

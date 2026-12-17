@@ -36,7 +36,7 @@ func (h *handler) CreateMovie(c *gin.Context) {
 			Title:       body.Title,
 			Description: body.Description,
 			Duration:    body.Duration,
-			AgeLimit:    body.AgeLimit,
+			AgeLimit:    *body.AgeLimit,
 		})
 
 	if err != nil {
@@ -63,7 +63,6 @@ func (h *handler) ListMovies(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, response)
 }
-
 
 // GetMovie
 // @Summary Get movie by ID
@@ -119,7 +118,7 @@ func (h *handler) UpdateMovie(c *gin.Context) {
 		Title:       body.Title,
 		Description: body.Description,
 		Duration:    body.Duration,
-		AgeLimit:    body.AgeLimit,
+		AgeLimit:    *body.AgeLimit,
 	})
 	if err != nil {
 		errs.HandleError(c, h.log, errs.MsgFailedUpdateMovie, err)
